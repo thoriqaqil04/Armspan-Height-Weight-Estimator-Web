@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>HW Estimation System</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:        #080c10;
+    --surface:   #0d1117;
+    --panel:     #111820;
+    --border:    #1e2d3d;
+    --accent:    #00e5a0;
+    --accent2:   #0096ff;
+    --warn:      #ff9500;
+    --danger:    #ff3b5c;
+    --text:      #e2eaf4;
+    --muted:     #5a7a94;
+    --mono:      'Space Mono', monospace;
+    --sans:      'Syne', sans-serif;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background: var(--bg) url('/bg.png') center/cover fixed no-repeat;
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Scanline overlay ── */
+  body::before {
+    content:'';
+    position:fixed; inset:0; pointer-events:none; z-index:999;
+    background: repeating-linear-gradient(
+      0deg, transparent, transparent 2px,
+      rgba(0,229,160,.015) 2px, rgba(0,229,160,.015) 4px
+    );
+  }
+
+  /* ── Header ── */
+  header {
+    display:flex; align-items:center; justify-content:space-between;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    position:sticky; top:0; z-index:100;
+  }
+  .logo {
+    font-family: var(--sans);
+    font-weight:800; font-size:1.05rem;
+    letter-spacing:.08em; color:var(--accent);
+    display:flex; align-items:center; gap:8px;
+  }
+  .logo-dot { width:8px; height:8px; border-radius:50%; background:var(--accent); animation:pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:.3;} }
+
+  .status-bar {
+    display:flex; gap:12px; align-items:center;
+  }
+  .badge {
+    font-family:var(--mono); font-size:.65rem;
+    padding:3px 8px; border-radius:3px;
+    border:1px solid;
+  }
+  .badge.ok  { color:var(--accent); border-color:var(--accent); background:rgba(0,229,160,.08); }
+  .badge.off { color:var(--muted);  border-color:var(--border);  background:transparent; }
+
+  /* ── Tabs ── */
+  .tabs {
+    display:flex; background:var(--surface);
+    border-bottom:1px solid var(--border);
+  }
+  .tab-btn {
+    flex:1; padding:14px 8px;
+    background:none; border:none; cursor:pointer;
+    font-family:var(--sans); font-size:.85rem; font-weight:600;
+    color:var(--muted); letter-spacing:.05em;
+    border-bottom:2px solid transparent;
+    transition:all .2s;
+  }
+  .tab-btn.active { color:var(--accent); border-bottom-color:var(--accent); }
+  .tab-btn:hover  { color:var(--text); }
+
+  /* ── Panels ── */
+  .tab-panel { display:none; padding:16px; }
+  .tab-panel.active { display:block; }
+
+  /* ── Camera View ── */
+  .camera-wrapper {
+    position:relative; width:100%; border-radius:8px; overflow:hidden;
+    border:1px solid var(--border); background:#000;
+    aspect-ratio:4/3;
+  }
+  #camera-feed,
+  #mobile-camera {
+    width:100%; height:100%; object-fit:cover; display:block;
+  }
+  .camera-overlay {
+    position:absolute; top:0; left:0; right:0; bottom:0;
+    display:flex; align-items:center; justify-content:center;
+    background:rgba(8,12,16,.85);
+  }
+  .camera-overlay p { color:var(--muted); font-size:.85rem; text-align:center; line-height:1.6; }
+
+  /* Corner decorations */
+  .camera-wrapper::before, .camera-wrapper::after,
+  .cam-corner-bl, .cam-corner-br {
+    content:''; position:absolute; width:20px; height:20px;
+    border-color:var(--accent); border-style:solid; z-index:10; pointer-events:none;
+  }
+  .camera-wrapper::before { top:8px; left:8px;  border-width:2px 0 0 2px; }
+  .camera-wrapper::after  { top:8px; right:8px; border-width:2px 2px 0 0; }
+  .cam-corner-bl { bottom:8px; left:8px;  border-width:0 0 2px 2px; }
+  .cam-corner-br { bottom:8px; right:8px; border-width:0 2px 2px 0; }
+
+  /* ── Live Status Dots ── */
+  .detect-status {
+    position:absolute; top:12px; left:50%; transform:translateX(-50%);
+    display:flex; gap:8px; z-index:20;
+  }
+  .detect-dot {
+    font-family:var(--mono); font-size:.6rem;
+    padding:2px 8px; border-radius:2px;
+    background:rgba(8,12,16,.8);
+    border:1px solid var(--border);
+    color:var(--muted);
+    transition:all .3s;
+  }
+  .detect-dot.on { color:var(--accent); border-color:var(--accent); }
+
+  /* ── Metrics Panel ── */
+  .metrics-grid {
+    display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:14px;
+  }
+  .metric-card {
+    background:var(--panel); border:1px solid var(--border);
+    border-radius:6px; padding:12px 14px;
+    position:relative; overflow:hidden;
+  }
+  .metric-card::before {
+    content:''; position:absolute; top:0; left:0; bottom:0; width:2px;
+    background:var(--accent2);
+  }
+  .metric-card.highlight::before { background:var(--accent); }
+  .metric-card.warn-card::before { background:var(--warn); }
+
+  .metric-label {
+    font-family:var(--mono); font-size:.6rem;
+    color:var(--muted); letter-spacing:.1em; text-transform:uppercase;
+    margin-bottom:4px;
+  }
+  .metric-value {
+    font-family:var(--mono); font-size:1.4rem; font-weight:700;
+    color:var(--text); line-height:1;
+  }
+  .metric-value.big { font-size:1.8rem; color:var(--accent); }
+  .metric-value.weight { font-size:1.8rem; color:var(--warn); }
+  .metric-unit { font-size:.75rem; color:var(--muted); margin-left:3px; }
+  .metric-method {
+    font-family:var(--mono); font-size:.55rem;
+    color:var(--accent2); letter-spacing:.08em;
+    margin-top:3px;
+  }
+
+  .no-data { color:var(--muted); font-size:.9rem; }
+
+  /* ── Buttons ── */
+  .btn {
+    width:100%; padding:13px;
+    border:none; border-radius:6px; cursor:pointer;
+    font-family:var(--sans); font-size:.9rem; font-weight:600;
+    letter-spacing:.05em; transition:all .2s;
+    display:flex; align-items:center; justify-content:center; gap:8px;
+  }
+  .btn-primary {
+    background:var(--accent); color:#080c10;
+  }
+  .btn-primary:hover { background:#00c988; }
+  .btn-secondary {
+    background:var(--accent2); color:#fff;
+  }
+  .btn-secondary:hover { background:#007acc; }
+  .btn-outline {
+    background:transparent; color:var(--text);
+    border:1px solid var(--border);
+  }
+  .btn-outline:hover { border-color:var(--accent); color:var(--accent); }
+  .btn-danger {
+    background:var(--danger); color:#fff;
+  }
+  .btn-sm {
+    width:auto; padding:8px 16px; font-size:.8rem;
+  }
+  .btn:disabled { opacity:.4; cursor:not-allowed; }
+
+  .btn-row { display:flex; gap:10px; margin-top:12px; }
+  .btn-row .btn { flex:1; }
+
+  /* ── Countdown ── */
+  #countdown-display {
+    display:none; text-align:center; padding:12px;
+    background:rgba(255,149,0,.1); border:1px solid var(--warn);
+    border-radius:6px; margin-top:10px;
+    font-family:var(--mono); color:var(--warn); font-size:1.1rem;
+  }
+
+  /* ── Image Upload ── */
+  .upload-zone {
+    border:2px dashed var(--border); border-radius:8px;
+    padding:32px 20px; text-align:center;
+    cursor:pointer; transition:all .2s;
+    background:var(--panel);
+  }
+  .upload-zone:hover, .upload-zone.dragover {
+    border-color:var(--accent); background:rgba(0,229,160,.04);
+  }
+  .upload-icon { font-size:2.5rem; margin-bottom:10px; }
+  .upload-zone p { color:var(--muted); font-size:.85rem; line-height:1.6; }
+  .upload-zone span { color:var(--accent); }
+  #file-input { display:none; }
+
+  .result-image-wrapper {
+    margin-top:14px; border-radius:8px; overflow:hidden;
+    border:1px solid var(--border); display:none;
+  }
+  #result-image { width:100%; display:block; }
+
+  /* ── Save Form ── */
+  .save-section {
+    margin-top:16px; padding:16px;
+    background:var(--panel); border:1px solid var(--border);
+    border-radius:8px; display:none;
+  }
+  .save-section h3 {
+    font-size:.8rem; letter-spacing:.1em; text-transform:uppercase;
+    color:var(--muted); margin-bottom:14px;
+    font-family:var(--mono);
+  }
+  .input-row { display:flex; gap:10px; }
+  .input-group { flex:1; }
+  .input-group label {
+    display:block; font-family:var(--mono); font-size:.65rem;
+    color:var(--muted); letter-spacing:.08em; margin-bottom:6px;
+  }
+  .input-group input {
+    width:100%; padding:10px 12px;
+    background:var(--surface); border:1px solid var(--border);
+    border-radius:5px; color:var(--text);
+    font-family:var(--mono); font-size:.9rem;
+    transition:border-color .2s;
+  }
+  .input-group input:focus {
+    outline:none; border-color:var(--accent);
+  }
+
+  /* ── Info Section ── */
+  .info-panel {
+    background:var(--panel); border:1px solid var(--border);
+    border-radius:8px; padding:16px; margin-bottom:14px;
+  }
+  .info-panel h3 {
+    font-size:.75rem; letter-spacing:.12em; color:var(--muted);
+    text-transform:uppercase; font-family:var(--mono); margin-bottom:12px;
+  }
+  .info-row {
+    display:flex; justify-content:space-between; align-items:center;
+    padding:8px 0; border-bottom:1px solid var(--border);
+    font-size:.85rem;
+  }
+  .info-row:last-child { border-bottom:none; }
+  .info-row .key   { color:var(--muted); font-family:var(--mono); font-size:.75rem; }
+  .info-row .val   { font-weight:600; }
+  .info-row .val.ok { color:var(--accent); }
+  .info-row .val.off { color:var(--danger); }
+  .info-row .val.partial { color:var(--warn); }
+
+  /* ── Toast ── */
+  #toast {
+    position:fixed; bottom:24px; left:50%; transform:translateX(-50%) translateY(100px);
+    background:var(--panel); border:1px solid var(--border);
+    color:var(--text); padding:10px 20px; border-radius:6px;
+    font-family:var(--mono); font-size:.8rem;
+    transition:transform .3s; z-index:999; white-space:nowrap;
+  }
+  #toast.show { transform:translateX(-50%) translateY(0); }
+  #toast.success { border-color:var(--accent); color:var(--accent); }
+  #toast.error   { border-color:var(--danger); color:var(--danger); }
+
+  /* ── Loading Spinner ── */
+  .spinner {
+    width:20px; height:20px;
+    border:2px solid var(--border);
+    border-top-color:var(--accent);
+    border-radius:50%;
+    animation:spin .6s linear infinite;
+    display:none;
+  }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  /* ── Responsive ── */
+  @media(min-width:600px) {
+    .tab-panel { padding:20px; max-width:640px; margin:0 auto; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<header>
+  <div class="logo">
+    <div class="logo-dot"></div>
+    HW ESTIMATION <span style="font-weight:400; color:var(--text); font-size:.9rem; letter-spacing:.05em;">thoriqganteng</span>
+  </div>
+  <div class="status-bar">
+    <div class="badge off" id="badge-h">TINGGI: OFF</div>
+    <div class="badge off" id="badge-w">BERAT: OFF</div>
+  </div>
+</header>
+
+<!-- Tabs -->
+<div class="tabs">
+  <button class="tab-btn active" data-tab="live">📷 LIVE</button>
+  <button class="tab-btn" data-tab="image">🖼 GAMBAR</button>
+  <button class="tab-btn" data-tab="info">📊 INFO</button>
+</div>
+
+<!-- ══════════════════ TAB: LIVE ══════════════════ -->
+<div class="tab-panel active" id="tab-live">
+
+  <div class="camera-wrapper" id="camera-container">
+    <div class="cam-corner-bl"></div>
+    <div class="cam-corner-br"></div>
+    <video id="mobile-camera" autoplay playsinline muted style="display:none; width:100%; height:auto; object-fit:cover;"></video>
+    <img id="camera-feed" src="" alt="Camera Feed" style="display:none;">
+    <canvas id="mobile-canvas" style="display:none;"></canvas>
+    <div class="camera-overlay" id="cam-overlay">
+      <p>📷<br>Tekan <strong>MULAI KAMERA</strong><br>untuk memulai deteksi</p>
+    </div>
+    <div class="detect-status">
+      <div class="detect-dot" id="dot-pose">POSE</div>
+      <div class="detect-dot" id="dot-marker">ARUCO</div>
+    </div>
+  </div>
+
+  <div id="countdown-display">⏱ Countdown: <span id="countdown-num">5</span>s</div>
+
+  <div class="btn-row">
+    <button class="btn btn-primary" id="btn-start-cam">▶ MULAI KAMERA</button>
+    <button class="btn btn-outline"  id="btn-stop-cam"  disabled>■ STOP</button>
+  </div>
+  <div class="btn-row">
+    <button class="btn btn-secondary" id="btn-countdown" disabled>⏱ Hitung Mundur (5s)</button>
+    <button class="btn btn-outline"   id="btn-capture"   disabled>📸 Capture</button>
+  </div>
+
+  <!-- Metrics live -->
+  <div class="metrics-grid" id="live-metrics" style="display:none;">
+    <div class="metric-card">
+      <div class="metric-label">Armspan</div>
+      <div class="metric-value" id="lv-armspan"><span class="no-data">—</span></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Torso</div>
+      <div class="metric-value" id="lv-torso"><span class="no-data">—</span></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Bahu</div>
+      <div class="metric-value" id="lv-shoulder"><span class="no-data">—</span></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Pinggul</div>
+      <div class="metric-value" id="lv-hip"><span class="no-data">—</span></div>
+    </div>
+    <div class="metric-card highlight" style="grid-column:span 2;">
+      <div class="metric-label">Estimasi Tinggi Badan</div>
+      <div class="metric-value big" id="lv-height"><span class="no-data">—</span></div>
+      <div class="metric-method" id="lv-method"></div>
+    </div>
+    <div class="metric-card warn-card" style="grid-column:span 2;">
+      <div class="metric-label">Estimasi Berat Badan</div>
+      <div class="metric-value weight" id="lv-weight"><span class="no-data">—</span></div>
+    </div>
+  </div>
+
+  <!-- Save form live -->
+  <div class="save-section" id="live-save">
+    <h3>💾 Simpan ke Dataset</h3>
+    <div class="input-row">
+      <div class="input-group">
+        <label>TINGGI ASLI (CM)</label>
+        <input type="number" id="lv-tinggi" placeholder="mis. 170" min="100" max="250">
+      </div>
+      <div class="input-group">
+        <label>BERAT ASLI (KG) — opsional</label>
+        <input type="number" id="lv-berat" placeholder="mis. 65" min="30" max="200">
+      </div>
+    </div>
+    <div class="btn-row" style="margin-top:12px;">
+      <button class="btn btn-primary" id="btn-save-live">💾 SIMPAN DATA</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- ══════════════════ TAB: GAMBAR ══════════════════ -->
+<div class="tab-panel" id="tab-image">
+
+  <div class="upload-zone" id="upload-zone">
+    <input type="file" id="file-input" accept="image/*" capture="environment">
+    <div class="upload-icon">📁</div>
+    <p>Tap untuk pilih gambar<br><br>
+    <small>Format: JPG, PNG, BMP</small></p>
+  </div>
+
+  <div class="btn-row" style="margin-top:12px;">
+    <button class="btn btn-primary" id="btn-upload-file">📁 PILIH GAMBAR</button>
+  </div>
+
+  <div style="display:flex; align-items:center; gap:10px; margin-top:14px; display:none;" id="analyzing-row">
+    <div class="spinner" id="analyze-spinner" style="display:block;"></div>
+    <span style="font-family:var(--mono);font-size:.8rem;color:var(--muted);">Menganalisis gambar...</span>
+  </div>
+
+  <div class="result-image-wrapper" id="result-img-wrap">
+    <img id="result-image" alt="Hasil Analisis">
+  </div>
+
+  <!-- Metrics image -->
+  <div class="metrics-grid" id="img-metrics" style="display:none; margin-top:14px;">
+    <div class="metric-card">
+      <div class="metric-label">Armspan</div>
+      <div class="metric-value" id="im-armspan"><span class="no-data">—</span></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Torso</div>
+      <div class="metric-value" id="im-torso"><span class="no-data">—</span></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Bahu</div>
+      <div class="metric-value" id="im-shoulder"><span class="no-data">—</span></div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Pinggul</div>
+      <div class="metric-value" id="im-hip"><span class="no-data">—</span></div>
+    </div>
+    <div class="metric-card highlight" style="grid-column:span 2;">
+      <div class="metric-label">Estimasi Tinggi Badan</div>
+      <div class="metric-value big" id="im-height"><span class="no-data">—</span></div>
+      <div class="metric-method" id="im-method"></div>
+    </div>
+    <div class="metric-card warn-card" style="grid-column:span 2;">
+      <div class="metric-label">Estimasi Berat Badan</div>
+      <div class="metric-value weight" id="im-weight"><span class="no-data">—</span></div>
+    </div>
+  </div>
+
+  <!-- Save form image -->
+  <div class="save-section" id="img-save">
+    <h3>💾 Simpan ke Dataset</h3>
+    <div class="input-row">
+      <div class="input-group">
+        <label>TINGGI ASLI (CM)</label>
+        <input type="number" id="im-tinggi" placeholder="mis. 170" min="100" max="250">
+      </div>
+      <div class="input-group">
+        <label>BERAT ASLI (KG) — opsional</label>
+        <input type="number" id="im-berat" placeholder="mis. 65" min="30" max="200">
+      </div>
+    </div>
+    <div class="btn-row" style="margin-top:12px;">
+      <button class="btn btn-primary" id="btn-save-img">💾 SIMPAN DATA</button>
+    </div>
+  </div>
+
+</div>
+
+<!-- ══════════════════ TAB: INFO ══════════════════ -->
+<div class="tab-panel" id="tab-info">
+
+  <div class="info-panel">
+    <h3>Status Sistem</h3>
+    <div class="info-row">
+      <span class="key">Model Tinggi</span>
+      <span class="val" id="inf-hmodel">—</span>
+    </div>
+    <div class="info-row">
+      <span class="key">Model Berat</span>
+      <span class="val" id="inf-wmodel">—</span>
+    </div>
+    <div class="info-row">
+      <span class="key">Dataset Terkumpul</span>
+      <span class="val" id="inf-samples">—</span>
+    </div>
+    <div class="info-row">
+      <span class="key">Ukuran Marker ArUco</span>
+      <span class="val" id="inf-marker">—</span>
+    </div>
+  </div>
+
+  <div class="info-panel">
+    <h3>Cara Penggunaan</h3>
+    <div style="font-size:.82rem; line-height:1.8; color:var(--muted);">
+      <p>1. <strong style="color:var(--text);">Siapkan marker ArUco</strong> — cetak <code style="color:var(--accent);">marker_10cm.png</code> dengan ukuran tepat <strong>10×10 cm</strong>.</p><br>
+      <p>2. <strong style="color:var(--text);">Posisikan kamera</strong> — berdiri tegak dengan tangan terentang penuh, pastikan marker terlihat jelas di frame.</p><br>
+      <p>3. <strong style="color:var(--text);">Gunakan mode Live</strong> — tekan Mulai Kamera, tunggu pose & marker terdeteksi (indikator hijau).</p><br>
+      <p>4. <strong style="color:var(--text);">Atau upload gambar</strong> — foto yang sudah diambil sebelumnya juga bisa dianalisis.</p><br>
+      <p>5. <strong style="color:var(--text);">Simpan data</strong> — masukkan tinggi & berat asli untuk melatih model ML agar makin akurat.</p>
+    </div>
+  </div>
+
+  <button class="btn btn-outline" onclick="loadStatus()" style="margin-top:4px;">🔄 Refresh Status</button>
+
+</div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<script>
+// ── Tab switching ──────────────────────────────────────────────────────────
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+    if (btn.dataset.tab === 'info') loadStatus();
+  });
+});
+
+// ── Toast ──────────────────────────────────────────────────────────────────
+function showToast(msg, type='') {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.className = 'show ' + type;
+  setTimeout(() => t.className = '', 3000);
+}
+
+// ── Format metric value ────────────────────────────────────────────────────
+function fmtCm(v) {
+  return v != null ? `${v}<span class="metric-unit">cm</span>` : '<span class="no-data">—</span>';
+}
+function fmtKg(v) {
+  return v != null ? `${v}<span class="metric-unit">kg</span>` : '<span class="no-data">—</span>';
+}
+
+// ── Fill metrics ──────────────────────────────────────────────────────────
+function fillMetrics(prefix, data) {
+  document.getElementById(prefix+'-armspan').innerHTML = fmtCm(data.armspan_cm);
+  document.getElementById(prefix+'-torso').innerHTML   = fmtCm(data.torso_cm);
+  document.getElementById(prefix+'-shoulder').innerHTML= fmtCm(data.shoulder_cm);
+  document.getElementById(prefix+'-hip').innerHTML     = fmtCm(data.hip_cm);
+  document.getElementById(prefix+'-height').innerHTML  = fmtCm(data.height_cm);
+  document.getElementById(prefix+'-weight').innerHTML  = fmtKg(data.weight_kg);
+  const mEl = document.getElementById(prefix+'-method');
+  if (mEl) mEl.textContent = data.method === 'ML' ? '● MODEL ML AKTIF' : data.method === 'geometric' ? '○ Estimasi Geometri' : '';
+}
+
+// ── LIVE CAMERA ───────────────────────────────────────────────────────────
+let liveActive = false;
+let liveInterval = null;
+let countdownTimer = null;
+let capturedLiveData = null;
+let mobileStream = null;
+let mobileFallbackActive = false;
+
+const feed      = document.getElementById('camera-feed');
+const mobileVideo = document.getElementById('mobile-camera');
+const mobileCanvas = document.getElementById('mobile-canvas');
+const overlay   = document.getElementById('cam-overlay');
+const btnStart  = document.getElementById('btn-start-cam');
+const btnStop   = document.getElementById('btn-stop-cam');
+const btnCd     = document.getElementById('btn-countdown');
+const btnCap    = document.getElementById('btn-capture');
+const dotPose   = document.getElementById('dot-pose');
+const dotMarker = document.getElementById('dot-marker');
+
+const isMobileBrowser = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+const canUseBrowserCamera = () => navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+const canUseCaptureFallback = () => isMobileBrowser && window.File && window.FileReader && window.Blob;
+
+const mobileCaptureInput = document.createElement('input');
+mobileCaptureInput.type = 'file';
+mobileCaptureInput.accept = 'image/*';
+mobileCaptureInput.capture = 'environment';
+mobileCaptureInput.style.display = 'none';
+document.body.appendChild(mobileCaptureInput);
+
+mobileCaptureInput.addEventListener('change', async () => {
+  if (!mobileCaptureInput.files || mobileCaptureInput.files.length === 0) return;
+  const file = mobileCaptureInput.files[0];
+  const form = new FormData();
+  form.append('image', file);
+  try {
+    const r = await fetch('/analyze_image', {method:'POST', body: form});
+    if (!r.ok) {
+      showToast('Gagal memproses gambar kamera HP.', 'error');
+      return;
+    }
+    const data = await r.json();
+    fillMetrics('lv', data);
+    dotPose.classList.toggle('on', data.pose_detected);
+    dotMarker.classList.toggle('on', data.marker_detected);
+    if (data.armspan_cm) {
+      capturedLiveData = data;
+      document.getElementById('live-save').style.display = 'block';
+    }
+  } catch (e) {
+    showToast('Gagal mengirim gambar HP ke server.', 'error');
+  }
+});
+
+async function startServerCamera() {
+  feed.src = '/video_feed?' + Date.now();
+  feed.style.display = 'block';
+  mobileVideo.style.display = 'none';
+  overlay.style.display = 'none';
+  liveActive = true;
+  liveInterval = setInterval(async () => {
+    try {
+      const r  = await fetch('/live_result');
+      const data = await r.json();
+      fillMetrics('lv', data);
+      dotPose.classList.toggle('on', data.pose_detected);
+      dotMarker.classList.toggle('on', data.marker_detected);
+      if (data.armspan_cm) {
+        capturedLiveData = data;
+        document.getElementById('live-save').style.display = 'block';
+      }
+    } catch(e) {}
+  }, 500);
+}
+
+async function captureMobileFrame() {
+  if (!liveActive || !mobileVideo || mobileVideo.readyState < 2) return;
+  const width = mobileVideo.videoWidth;
+  const height = mobileVideo.videoHeight;
+  if (!width || !height) return;
+
+  mobileCanvas.width = width;
+  mobileCanvas.height = height;
+  const ctx = mobileCanvas.getContext('2d');
+  ctx.drawImage(mobileVideo, 0, 0, width, height);
+
+  mobileCanvas.toBlob(async (blob) => {
+    if (!blob) return;
+    const form = new FormData();
+    form.append('image', blob, 'frame.jpg');
+    try {
+      const r = await fetch('/analyze_image', {method:'POST', body: form});
+      if (!r.ok) return;
+      const data = await r.json();
+      fillMetrics('lv', data);
+      dotPose.classList.toggle('on', data.pose_detected);
+      dotMarker.classList.toggle('on', data.marker_detected);
+      if (data.armspan_cm) {
+        capturedLiveData = data;
+        document.getElementById('live-save').style.display = 'block';
+      }
+    } catch (e) {}
+  }, 'image/jpeg', 0.8);
+}
+
+async function startMobileCamera() {
+  try {
+    mobileStream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment'}, audio: false});
+    mobileVideo.srcObject = mobileStream;
+    mobileVideo.style.display = 'block';
+    feed.style.display = 'none';
+    overlay.style.display = 'none';
+    liveActive = true;
+    liveInterval = setInterval(captureMobileFrame, 1000);
+  } catch (err) {
+    const msg = err && err.name === 'NotAllowedError'
+      ? 'Izin kamera ditolak. Pastikan browser mengizinkan kamera di perangkat ini.'
+      : err && (err.name === 'NotSupportedError' || err.name === 'SecurityError' || err.name === 'TypeError')
+      ? 'Browser tidak mengizinkan kamera langsung pada alamat ini. Gunakan HTTPS atau buka di localhost.'
+      : 'Izin kamera HP ditolak atau tidak tersedia.';
+    showToast(msg, 'error');
+    if (isMobileBrowser && canUseCaptureFallback()) {
+      startMobileFallbackCapture();
+    } else {
+      stopLiveCamera();
+    }
+    return;
+  }
+}
+
+function startMobileFallbackCapture() {
+  mobileFallbackActive = true;
+  btnCd.disabled = true;
+  btnCap.disabled = false;
+  showToast('Membuka kamera HP untuk ambil foto.', 'info');
+  mobileVideo.style.display = 'none';
+  feed.style.display = 'none';
+  overlay.style.display = 'flex';
+  overlay.innerHTML = '<p>📸 Gunakan tombol CAPTURE untuk membuka kamera HP dan mengambil foto.</p>';
+  capturedLiveData = null;
+  mobileCaptureInput.value = '';
+  mobileCaptureInput.click();
+}
+
+function stopMobileCameraStream() {
+  if (mobileStream) {
+    mobileStream.getTracks().forEach(track => track.stop());
+    mobileStream = null;
+  }
+}
+
+async function stopLiveCamera() {
+  liveActive = false;
+  mobileFallbackActive = false;
+  clearInterval(liveInterval);
+  clearInterval(countdownTimer);
+  mobileVideo.srcObject = null;
+  mobileVideo.style.display = 'none';
+  feed.src = '';
+  feed.style.display = 'none';
+  overlay.style.display = 'flex';
+  btnStart.disabled = false;
+  btnStop.disabled  = true;
+  btnCd.disabled    = true;
+  btnCap.disabled   = true;
+  document.getElementById('countdown-display').style.display = 'none';
+  dotPose.classList.remove('on');
+  dotMarker.classList.remove('on');
+  stopMobileCameraStream();
+  fetch('/stop_camera', {method:'POST'}).catch(() => {});
+}
+
+btnStart.addEventListener('click', () => {
+  btnStart.disabled = true;
+  btnStop.disabled  = false;
+  btnCd.disabled    = false;
+  btnCap.disabled   = false;
+  document.getElementById('live-metrics').style.display = 'grid';
+
+  if (canUseBrowserCamera()) {
+    startMobileCamera();
+  } else if (isMobileBrowser && canUseCaptureFallback()) {
+    startMobileFallbackCapture();
+  } else {
+    startServerCamera();
+  }
+});
+
+btnStop.addEventListener('click', () => {
+  stopLiveCamera();
+});
+
+// Countdown
+btnCd.addEventListener('click', () => {
+  let count = 5;
+  const display = document.getElementById('countdown-display');
+  const numEl   = document.getElementById('countdown-num');
+  display.style.display = 'block';
+  numEl.textContent = count;
+  btnCd.disabled = true;
+
+  countdownTimer = setInterval(() => {
+    count--;
+    numEl.textContent = count;
+    if (count <= 0) {
+      clearInterval(countdownTimer);
+      display.style.display = 'none';
+      btnCd.disabled = false;
+      // Auto capture
+      if (capturedLiveData) {
+        fillMetrics('lv', capturedLiveData);
+        showToast('📸 Snapshot tersimpan! Isi data untuk simpan ke dataset.', 'success');
+        document.getElementById('live-save').style.display = 'block';
+      }
+    }
+  }, 1000);
+});
+
+// Capture
+btnCap.addEventListener('click', async () => {
+  if (mobileFallbackActive) {
+    mobileCaptureInput.click();
+    return;
+  }
+
+  try {
+    const r    = await fetch('/capture_frame', {method:'POST'});
+    const data = await r.json();
+    if (data.result && data.result.armspan_cm) {
+      capturedLiveData = data.result;
+      fillMetrics('lv', capturedLiveData);
+      document.getElementById('live-save').style.display = 'block';
+      showToast('📸 Frame di-capture!', 'success');
+    } else {
+      showToast('Pose/marker belum terdeteksi', 'error');
+    }
+  } catch(e) {
+    showToast('Gagal capture', 'error');
+  }
+});
+
+// Save live
+document.getElementById('btn-save-live').addEventListener('click', async () => {
+  if (!capturedLiveData || !capturedLiveData.armspan_cm) {
+    showToast('Belum ada data untuk disimpan', 'error'); return;
+  }
+  const tinggi = parseFloat(document.getElementById('lv-tinggi').value);
+  const berat  = parseFloat(document.getElementById('lv-berat').value) || null;
+  if (!tinggi || tinggi < 100 || tinggi > 250) {
+    showToast('Masukkan tinggi asli yang valid (100–250 cm)', 'error'); return;
+  }
+  const payload = {
+    armspan_cm:  capturedLiveData.armspan_cm,
+    torso_cm:    capturedLiveData.torso_cm || 0,
+    shoulder_cm: capturedLiveData.shoulder_cm || 0,
+    hip_cm:      capturedLiveData.hip_cm || 0,
+    tinggi_asli: tinggi,
+    berat_asli:  berat
+  };
+  await saveData(payload);
+});
+
+// ── IMAGE UPLOAD ──────────────────────────────────────────────────────────
+let capturedImgData = null;
+
+document.getElementById('btn-upload-file').addEventListener('click', () => {
+  document.getElementById('file-input').removeAttribute('capture');
+  document.getElementById('file-input').click();
+});
+document.getElementById('upload-zone').addEventListener('click', () => {
+  document.getElementById('file-input').click();
+});
+
+// Drag & drop
+const uz = document.getElementById('upload-zone');
+uz.addEventListener('dragover', e => { e.preventDefault(); uz.classList.add('dragover'); });
+uz.addEventListener('dragleave', () => uz.classList.remove('dragover'));
+uz.addEventListener('drop', e => {
+  e.preventDefault(); uz.classList.remove('dragover');
+  if (e.dataTransfer.files[0]) processImageFile(e.dataTransfer.files[0]);
+});
+
+document.getElementById('file-input').addEventListener('change', e => {
+  if (e.target.files[0]) processImageFile(e.target.files[0]);
+});
+
+async function processImageFile(file) {
+  const row = document.getElementById('analyzing-row');
+  row.style.display = 'flex';
+  document.getElementById('img-metrics').style.display = 'none';
+  document.getElementById('img-save').style.display = 'none';
+  document.getElementById('result-img-wrap').style.display = 'none';
+
+  const formData = new FormData();
+  formData.append('image', file);
+
+  try {
+    const r    = await fetch('/analyze_image', {method:'POST', body:formData});
+    const data = await r.json();
+    row.style.display = 'none';
+
+    if (data.error) { showToast('Error: ' + data.error, 'error'); return; }
+
+    // Tampilkan gambar hasil
+    const imgEl = document.getElementById('result-image');
+    imgEl.src = 'data:image/jpeg;base64,' + data.annotated_image;
+    document.getElementById('result-img-wrap').style.display = 'block';
+
+    // Tampilkan metrics
+    fillMetrics('im', data);
+    document.getElementById('img-metrics').style.display = 'grid';
+
+    capturedImgData = data;
+    if (data.armspan_cm) {
+      document.getElementById('img-save').style.display = 'block';
+    } else {
+      showToast('Pose atau marker ArUco tidak terdeteksi', 'error');
+    }
+  } catch(e) {
+    row.style.display = 'none';
+    showToast('Gagal menganalisis gambar', 'error');
+  }
+}
+
+// Save image
+document.getElementById('btn-save-img').addEventListener('click', async () => {
+  if (!capturedImgData || !capturedImgData.armspan_cm) {
+    showToast('Belum ada data untuk disimpan', 'error'); return;
+  }
+  const tinggi = parseFloat(document.getElementById('im-tinggi').value);
+  const berat  = parseFloat(document.getElementById('im-berat').value) || null;
+  if (!tinggi || tinggi < 100 || tinggi > 250) {
+    showToast('Masukkan tinggi asli yang valid (100–250 cm)', 'error'); return;
+  }
+  const payload = {
+    armspan_cm:  capturedImgData.armspan_cm,
+    torso_cm:    capturedImgData.torso_cm || 0,
+    shoulder_cm: capturedImgData.shoulder_cm || 0,
+    hip_cm:      capturedImgData.hip_cm || 0,
+    tinggi_asli: tinggi,
+    berat_asli:  berat
+  };
+  await saveData(payload);
+});
+
+// ── Save helper ───────────────────────────────────────────────────────────
+async function saveData(payload) {
+  try {
+    const r    = await fetch('/save_data', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload)
+    });
+    const data = await r.json();
+    if (data.status === 'saved') {
+      showToast(`✅ Data tersimpan! Total: ${data.sample_count} sampel`, 'success');
+      loadStatus();
+    } else {
+      showToast('Gagal menyimpan: ' + (data.error||'unknown'), 'error');
+    }
+  } catch(e) {
+    showToast('Gagal menyimpan data', 'error');
+  }
+}
+
+// ── Status ────────────────────────────────────────────────────────────────
+async function loadStatus() {
+  try {
+    const r    = await fetch('/status');
+    const data = await r.json();
+
+    // Badges header
+    const bh = document.getElementById('badge-h');
+    const bw = document.getElementById('badge-w');
+    bh.textContent = 'TINGGI: ' + (data.height_model ? 'ML' : 'OFF');
+    bh.className   = 'badge ' + (data.height_model ? 'ok' : 'off');
+    bw.textContent = 'BERAT: ' + (data.weight_model ? 'ML' : 'OFF');
+    bw.className   = 'badge ' + (data.weight_model ? 'ok' : 'off');
+
+    // Info tab
+    document.getElementById('inf-hmodel').textContent  = data.height_model ? 'Aktif (ML)' : 'Fallback Geometri';
+    document.getElementById('inf-hmodel').className    = 'val ' + (data.height_model ? 'ok' : 'partial');
+    document.getElementById('inf-wmodel').textContent  = data.weight_model ? 'Aktif (ML)' : 'Tidak Tersedia';
+    document.getElementById('inf-wmodel').className    = 'val ' + (data.weight_model ? 'ok' : 'off');
+    document.getElementById('inf-samples').textContent = data.sample_count + ' sampel';
+    document.getElementById('inf-samples').className   = 'val';
+    document.getElementById('inf-marker').textContent  = data.marker_size_cm + ' cm × ' + data.marker_size_cm + ' cm';
+    document.getElementById('inf-marker').className    = 'val';
+  } catch(e) {}
+}
+
+loadStatus();
+</script>
+</body>
+</html>
